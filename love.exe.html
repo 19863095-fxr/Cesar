@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LOVE.EXE</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+
+  /* ============================================
+     TOKENS
+     ============================================ */
+  :root{
+    --bg-deep:#0a0716;
+    --bg-panel:#170f2e;
+    --bg-panel-light:#241a42;
+    --pink:#ff2e97;
+    --cyan:#00f0ff;
+    --yellow:#ffd23f;
+    --green:#39ff8a;
+    --text:#f4eeff;
+    --text-dim:#8b7fb0;
+    --border-thick: 4px;
+    --font-display:'Press Start 2P', monospace;
+    --font-body:'VT323', monospace;
+  }
+
+  *{ box-sizing:border-box; }
+
+  html,body{
+    margin:0; padding:0;
+    background:var(--bg-deep);
+    color:var(--text);
+    font-family:var(--font-body);
+    overflow-x:hidden;
+    min-height:100vh;
+    -webkit-font-smoothing:none;
+  }
+
+  ::selection{ background:var(--pink); color:var(--bg-deep); }
+
+  button{ font-family:var(--font-display); cursor:pointer; }
+  button:focus-visible, .clickable:focus-visible{
+    outline:3px solid var(--cyan);
+    outline-offset:3px;
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration:0.01ms !important; animation-iteration-count:1 !important; transition-duration:0.01ms !important; }
+  }
+
+  /* ============================================
+     BACKDROP — starfield + scanlines + vignette
+     ============================================ */
+  #starfield{
+    position:fixed; inset:0; z-index:0;
+    background:
+      radial-gradient(1px 1px at 20% 30%, #ffffff88 0%, transparent 60%),
+      radial-gradient(1px 1px at 65% 15%, #ffffff66 0%, transparent 60%),
+      radial-gradient(2px 2px at 80% 70%, #ffffff55 0%, transparent 60%),
+      radial-gradient(1px 1px at 40% 80%, #ffffff77 0%, transparent 60%),
+      radial-gradient(1px 1px at 90% 40%, #ffffff44 0%, transparent 60%),
+      radial-gradient(1px 1px at 10% 60%, #ffffff55 0%, transparent 60%),
+      radial-gradient(1px 1px at 55% 55%, #ffffff33 0%, transparent 60%);
+    background-repeat:repeat;
+    background-size:400px 400px;
+    animation:drift 90s linear infinite;
+  }
+  @keyframes drift{ from{ background-position:0 0; } to{ background-position:-400px 400px; } }
+
+  #scanlines{
+    position:fixed; inset:0; z-index:5; pointer-events:none;
+    background:repeating-linear-gradient(
+      to bottom,
+      rgba(0,0,0,0) 0px,
+      rgba(0,0,0,0) 1px,
+      rgba(0,0,0,0.18) 2px,
+      rgba(0,0,0,0.18) 3px
+    );
+    mix-blend-mode:multiply;
+  }
+  #vignette{
+    position:fixed; inset:0; z-index:6; pointer-events:none;
+    box-shadow: inset 0 0 12vw 2vw rgba(0,0,0,0.75);
+  }
+  #flicker{
+    position:fixed; inset:0; z-index:7; pointer-events:none;
+    background:rgba(255,255,255,0.02);
+    animation:flicker 6s infinite;
+  }
+  @keyframes flicker{
+    0%,19%,21%,100%{ opacity:0; }
+    20%{ opacity:1; }
+    55%,57%{ opacity:0.6; }
+    56%{ opacity:0; }
+  }
+
+  /* ============================================
+     LAYOUT
+     ============================================ */
+  .screen{
+    position:relative; z-index:2;
+    min-height:100vh;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:6vh 5vw;
+    text-align:center;
+    gap:2rem;
+  }
+  .hidden{ display:none !important; }
+
+  /* pixel border helper — hard-edged retro frame */
+  .pixel-border{
+    border:var(--border-thick) solid var(--text);
+    box-shadow:
+      0 0 0 4px var(--bg-deep),
+      0 0 0 8px var(--pink),
+      0 0 24px rgba(255,46,151,0.5);
+    image-rendering:pixelated;
+  }
+
+  /* ============================================
+     SCENE 0 — BOOT
+     ============================================ */
+  .glitch-title{
+    font-family:var(--font-display);
+    font-size:clamp(1.8rem, 7vw, 4rem);
+    color:var(--text);
+    letter-spacing:0.05em;
+    margin:0;
+    text-shadow:
+      3px 3px 0 var(--pink),
+      -3px -3px 0 var(--cyan);
+    animation:glitch-shift 4s infinite;
+  }
+  @keyframes glitch-shift{
+    0%,88%,100%{ text-shadow:3px 3px 0 var(--pink), -3px -3px 0 var(--cyan); transform:translate(0,0); }
+    89%{ text-shadow:-3px 3px 0 var(--pink), 3px -3px 0 var(--cyan); transform:translate(-2px,1px); }
+    90%{ text-shadow:3px -3px 0 var(--pink), -3px 3px 0 var(--cyan); transform:translate(2px,-1px); }
+    91%{ text-shadow:3px 3px 0 var(--pink), -3px -3px 0 var(--cyan); transform:translate(0,0); }
+  }
+
+  .subtitle-boot{
+    font-family:var(--font-body);
+    font-size:1.4rem;
+    color:var(--text-dim);
+    letter-spacing:0.15em;
+    text-transform:uppercase;
+  }
+
+  .heart-icon{
+    font-size:3rem;
+    color:var(--pink);
+    filter:drop-shadow(0 0 10px var(--pink));
+    animation:heartbeat 1.2s ease-in-out infinite;
+  }
+  @keyframes heartbeat{
+    0%,100%{ transform:scale(1); }
+    15%{ transform:scale(1.25); }
+    30%{ transform:scale(1); }
+    45%{ transform:scale(1.15); }
+    60%{ transform:scale(1); }
+  }
+
+  #btn-start{
+    background:var(--bg-panel);
+    color:var(--yellow);
+    border:none;
+    padding:1.1rem 2.2rem;
+    font-size:1.1rem;
+    box-shadow:
+      0 0 0 4px var(--yellow),
+      0 0 0 8px var(--bg-deep),
+      0 0 30px rgba(255,210,63,0.4);
+    transition:transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  #btn-start:hover, #btn-start:focus-visible{
+    transform:translateY(-3px) scale(1.04);
+    box-shadow:
+      0 0 0 4px var(--yellow),
+      0 0 0 8px var(--bg-deep),
+      0 0 45px rgba(255,210,63,0.7);
+  }
+  #btn-start:active{ transform:translateY(1px) scale(0.98); }
+
+  .press-hint{
+    font-size:1.2rem;
+    color:var(--cyan);
+    letter-spacing:0.1em;
+    animation:blink 1s steps(1) infinite;
+  }
+  @keyframes blink{ 50%{ opacity:0; } }
+
+  .credits-line{
+    position:absolute; bottom:3vh; left:0; right:0;
+    font-size:0.9rem;
+    color:var(--text-dim);
+    letter-spacing:0.1em;
+  }
+
+  /* ============================================
+     SCENE 1 — DIALOGUE (RPG style)
+     ============================================ */
+  #scene-dialogue{ justify-content:flex-end; padding-bottom:6vh; cursor:pointer; }
+
+  .stage{
+    position:absolute; inset:0; top:0; bottom:auto; height:70%;
+    display:flex; align-items:center; justify-content:center;
+    pointer-events:none;
+  }
+
+  .floating-heart{
+    position:absolute;
+    font-size:1.4rem;
+    color:var(--pink);
+    opacity:0.55;
+    filter:drop-shadow(0 0 6px var(--pink));
+    animation:float-up linear infinite;
+  }
+  @keyframes float-up{
+    from{ transform:translateY(10vh) rotate(0deg); opacity:0; }
+    10%{ opacity:0.6; }
+    90%{ opacity:0.6; }
+    to{ transform:translateY(-60vh) rotate(20deg); opacity:0; }
+  }
+
+  .sprite{
+    font-size:5rem;
+    filter:drop-shadow(0 0 18px var(--pink));
+    animation:sprite-bob 2s ease-in-out infinite;
+  }
+  @keyframes sprite-bob{
+    0%,100%{ transform:translateY(0); }
+    50%{ transform:translateY(-14px); }
+  }
+
+  .dialogue-box{
+    width:min(680px, 90vw);
+    background:var(--bg-panel);
+    border:var(--border-thick) solid var(--text);
+    box-shadow:0 0 0 4px var(--bg-deep), 0 0 0 8px var(--cyan), 0 0 30px rgba(0,240,255,0.35);
+    padding:1.8rem 2rem;
+    text-align:left;
+    min-height:140px;
+    display:flex; flex-direction:column; justify-content:space-between;
+  }
+  .dialogue-name{
+    font-family:var(--font-display);
+    font-size:0.75rem;
+    color:var(--yellow);
+    margin-bottom:0.8rem;
+    letter-spacing:0.05em;
+  }
+  #dialogue-text{
+    font-size:1.6rem;
+    line-height:1.4;
+    margin:0;
+    min-height:3.2em;
+  }
+  .advance-hint{
+    align-self:flex-end;
+    font-family:var(--font-display);
+    font-size:0.7rem;
+    color:var(--cyan);
+    animation:blink 0.8s steps(1) infinite;
+  }
+  .cursor-blink::after{
+    content:'▌';
+    animation:blink 0.8s steps(1) infinite;
+    color:var(--pink);
+  }
+
+  /* ============================================
+     SCENE 2 — LOVE METER
+     ============================================ */
+  .meter-title{
+    font-family:var(--font-display);
+    font-size:clamp(1rem, 4vw, 1.6rem);
+    color:var(--text);
+    text-shadow:2px 2px 0 var(--pink);
+  }
+
+  .meter-frame{
+    width:min(560px, 85vw);
+    height:52px;
+    background:var(--bg-panel);
+    border:var(--border-thick) solid var(--text);
+    box-shadow:0 0 0 4px var(--bg-deep), 0 0 0 8px var(--pink);
+    padding:6px;
+    display:flex;
+    gap:4px;
+  }
+  .meter-chunk{
+    flex:1;
+    background:var(--bg-panel-light);
+    transition:background 0.25s ease, box-shadow 0.25s ease;
+  }
+  .meter-chunk.filled{
+    background:linear-gradient(180deg, var(--green), #1fae5c);
+    box-shadow:0 0 12px var(--green);
+  }
+  .meter-chunk.filled.hot{
+    background:linear-gradient(180deg, var(--pink), #b8005f);
+    box-shadow:0 0 14px var(--pink);
+  }
+
+  #meter-label{
+    font-family:var(--font-display);
+    font-size:1.4rem;
+    color:var(--yellow);
+    text-shadow:0 0 10px rgba(255,210,63,0.6);
+  }
+
+  .meter-caption{
+    font-size:1.3rem;
+    color:var(--text-dim);
+    max-width:480px;
+  }
+
+  /* ============================================
+     SCENE 3 — FINAL
+     ============================================ */
+  .achievement-toast{
+    position:absolute; top:4vh; left:50%; transform:translateX(-50%) translateY(-120%);
+    background:var(--bg-panel);
+    border:3px solid var(--yellow);
+    box-shadow:0 0 20px rgba(255,210,63,0.6);
+    padding:0.9rem 1.4rem;
+    font-family:var(--font-display);
+    font-size:0.7rem;
+    color:var(--yellow);
+    white-space:nowrap;
+    animation:toast-in 0.5s ease forwards 0.2s;
+    z-index:20;
+  }
+  @keyframes toast-in{
+    0%{ transform:translateX(-50%) translateY(-120%); }
+    60%{ transform:translateX(-50%) translateY(10%); }
+    100%{ transform:translateX(-50%) translateY(0); }
+  }
+
+  .final-card{
+    background:var(--bg-panel);
+    border:var(--border-thick) solid var(--text);
+    box-shadow:0 0 0 4px var(--bg-deep), 0 0 0 8px var(--pink), 0 0 50px rgba(255,46,151,0.45);
+    padding:3rem 2.2rem;
+    max-width:640px;
+    width:90vw;
+  }
+  .final-title{
+    font-family:var(--font-display);
+    font-size:clamp(1.1rem, 4.2vw, 1.9rem);
+    line-height:1.6;
+    color:var(--text);
+    text-shadow:2px 2px 0 var(--cyan);
+    margin:0 0 1.4rem 0;
+  }
+  .final-body{
+    font-size:1.5rem;
+    color:var(--text-dim);
+    line-height:1.5;
+    margin-bottom:2.2rem;
+  }
+
+  .btn-row{
+    display:flex; gap:1.5rem; justify-content:center; flex-wrap:wrap;
+    position:relative;
+    min-height:70px;
+  }
+
+  #btn-yes{
+    background:var(--green);
+    color:var(--bg-deep);
+    border:none;
+    padding:1rem 1.8rem;
+    font-size:1rem;
+    box-shadow:0 0 0 4px var(--bg-deep), 0 0 0 8px var(--green), 0 0 25px rgba(57,255,138,0.5);
+    transition:transform 0.15s ease;
+  }
+  #btn-yes:hover{ transform:scale(1.06); }
+  #btn-yes:active{ transform:scale(0.97); }
+
+  #btn-no{
+    position:relative;
+    background:var(--bg-panel-light);
+    color:var(--text-dim);
+    border:none;
+    padding:1rem 1.8rem;
+    font-size:1rem;
+    box-shadow:0 0 0 4px var(--bg-deep), 0 0 0 8px var(--text-dim);
+    transition:left 0.18s ease, top 0.18s ease, transform 0.18s ease;
+  }
+
+  #scene-final.dodging #btn-no{
+    position:fixed;
+  }
+
+  .win-screen{
+    position:fixed; inset:0; z-index:30;
+    display:none;
+    align-items:center; justify-content:center;
+    flex-direction:column; gap:1.5rem;
+    background:rgba(10,7,22,0.96);
+    text-align:center;
+    padding:2rem;
+  }
+  .win-screen.show{ display:flex; }
+  .win-title{
+    font-family:var(--font-display);
+    font-size:clamp(1.4rem, 6vw, 2.6rem);
+    color:var(--pink);
+    text-shadow:3px 3px 0 var(--cyan);
+    animation:win-pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes win-pulse{ 0%,100%{ transform:scale(1);} 50%{ transform:scale(1.05);} }
+  .win-sub{
+    font-size:1.6rem;
+    color:var(--text-dim);
+    max-width:500px;
+  }
+  .replay-btn{
+    background:none;
+    border:2px solid var(--cyan);
+    color:var(--cyan);
+    padding:0.7rem 1.4rem;
+    font-size:0.8rem;
+  }
+
+  .confetti-piece{
+    position:fixed; top:-5vh; z-index:29;
+    font-size:1.4rem;
+    animation:fall linear forwards;
+    pointer-events:none;
+  }
+  @keyframes fall{
+    to{ transform:translateY(110vh) rotate(360deg); opacity:0.2; }
+  }
+
+  @media (max-width: 480px){
+    .final-card{ padding:2rem 1.3rem; }
+    .dialogue-box{ padding:1.3rem 1.4rem; }
+    #dialogue-text{ font-size:1.35rem; }
+  }
+</style>
+</head>
+<body>
+
+<div id="starfield"></div>
+<div id="scanlines"></div>
+<div id="vignette"></div>
+<div id="flicker"></div>
+
+<!-- ============ SCENE 0: BOOT ============ -->
+<section class="screen" id="scene-boot">
+  <div class="heart-icon">♥</div>
+  <h1 class="glitch-title">LOVE.EXE</h1>
+  <p class="subtitle-boot">un juego de dos jugadores</p>
+  <button id="btn-start" class="pixel-border">PRESS START</button>
+  <p class="press-hint">INSERTA MONEDA PARA CONTINUAR</p>
+  <p class="credits-line">© CORAZÓN INTERACTIVE — 1 PLAYER · CONTINUES: ∞</p>
+</section>
+
+<!-- ============ SCENE 1: DIALOGUE ============ -->
+<section class="screen hidden" id="scene-dialogue">
+  <div class="stage" id="stage"></div>
+  <div class="sprite" style="margin-bottom:-1rem;">💘</div>
+  <div class="dialogue-box pixel-border clickable" id="dialogue-box" tabindex="0">
+    <div class="dialogue-name">NARRADOR</div>
+    <p id="dialogue-text"></p>
+    <span class="advance-hint">▼ TOCA O PULSA PARA CONTINUAR</span>
+  </div>
+</section>
+
+<!-- ============ SCENE 2: METER ============ -->
+<section class="screen hidden" id="scene-meter">
+  <p class="meter-title">CALCULANDO NIVEL DE CARIÑO...</p>
+  <div class="meter-frame" id="meter-frame"></div>
+  <p id="meter-label">0%</p>
+  <p class="meter-caption" id="meter-caption">iniciando escaneo...</p>
+</section>
+
+<!-- ============ SCENE 3: FINAL ============ -->
+<section class="screen hidden" id="scene-final">
+  <div class="achievement-toast" id="achievement">🏆 LOGRO DESBLOQUEADO: ENCONTRÉ A LA PERSONA INDICADA</div>
+  <div class="final-card pixel-border">
+    <h1 class="final-title">¿QUIERES SER MI PLAYER 2 PARA SIEMPRE?</h1>
+    <p class="final-body" id="final-body">Nueva partida. Mismo corazón. Contigo no necesito power-ups: ya gané el juego más importante el día que apareciste.</p>
+    <div class="btn-row">
+      <button id="btn-yes">SÍ, ACEPTO LA MISIÓN</button>
+      <button id="btn-no">NO</button>
+    </div>
+  </div>
+</section>
+
+<div class="win-screen" id="win-screen">
+  <div class="win-title">¡NIVEL COMPLETADO!</div>
+  <p class="win-sub" id="win-sub">Te amo. Gracias por jugar esta partida conmigo — y por todas las que faltan.</p>
+  <button class="replay-btn" id="btn-replay">JUGAR OTRA VEZ</button>
+</div>
+
+<script>
+/* =========================================================
+   PERSONALIZA AQUÍ ↓↓↓
+   Cambia estas variables para adaptar el mensaje.
+   ========================================================= */
+const DIALOGUE_LINES = [
+  "Cargando datos del corazón...",
+  "Nivel actual: PERDIDAMENTE ENAMORADO.",
+  "Aviso: este mensaje contiene sentimientos 100% reales.",
+  "Desde que apareciste, cambié de estrategia por completo.",
+  "Cada día a tu lado desbloquea un logro nuevo.",
+  "No necesito power-ups ni vidas extra cuando estás cerca.",
+  "Esto no es un juego cualquiera... es lo más real que he sentido."
+];
+const FINAL_TITLE = "¿QUIERES SER MI PLAYER 2 PARA SIEMPRE?";
+const FINAL_BODY = "Nueva partida. Mismo corazón. Contigo no necesito power-ups: ya gané el juego más importante el día que apareciste.";
+const WIN_SUB = "Te amo. Gracias por jugar esta partida conmigo — y por todas las que faltan.";
+/* ========================================================= */
+
+document.getElementById('final-body').textContent = FINAL_BODY;
+document.querySelector('.final-title').textContent = FINAL_TITLE;
+document.getElementById('win-sub').textContent = WIN_SUB;
+
+const sceneBoot = document.getElementById('scene-boot');
+const sceneDialogue = document.getElementById('scene-dialogue');
+const sceneMeter = document.getElementById('scene-meter');
+const sceneFinal = document.getElementById('scene-final');
+const winScreen = document.getElementById('win-screen');
+
+function showScene(el){
+  [sceneBoot, sceneDialogue, sceneMeter, sceneFinal].forEach(s => s.classList.add('hidden'));
+  el.classList.remove('hidden');
+}
+
+/* ---------- floating hearts on stage ---------- */
+function spawnHearts(){
+  const stage = document.getElementById('stage');
+  const symbols = ['♥','💗','💓'];
+  for(let i=0;i<10;i++){
+    const h = document.createElement('div');
+    h.className = 'floating-heart';
+    h.textContent = symbols[Math.floor(Math.random()*symbols.length)];
+    h.style.left = (5 + Math.random()*90) + 'vw';
+    h.style.animationDuration = (6 + Math.random()*6) + 's';
+    h.style.animationDelay = (Math.random()*6) + 's';
+    h.style.fontSize = (1 + Math.random()*1.4) + 'rem';
+    stage.appendChild(h);
+  }
+}
+spawnHearts();
+
+/* ---------- START button ---------- */
+document.getElementById('btn-start').addEventListener('click', () => {
+  showScene(sceneDialogue);
+  startDialogue();
+});
+
+/* ---------- SCENE 1: typewriter dialogue ---------- */
+let lineIndex = 0;
+let charIndex = 0;
+let typing = false;
+const textEl = document.getElementById('dialogue-text');
+
+function typeLine(){
+  typing = true;
+  textEl.textContent = '';
+  charIndex = 0;
+  const line = DIALOGUE_LINES[lineIndex];
+  const interval = setInterval(() => {
+    textEl.textContent = line.slice(0, charIndex+1);
+    charIndex++;
+    if(charIndex >= line.length){
+      clearInterval(interval);
+      typing = false;
+    }
+  }, 28);
+}
+
+function startDialogue(){
+  lineIndex = 0;
+  typeLine();
+}
+
+function advanceDialogue(){
+  if(typing){
+    // skip to full line
+    textEl.textContent = DIALOGUE_LINES[lineIndex];
+    typing = false;
+    return;
+  }
+  lineIndex++;
+  if(lineIndex < DIALOGUE_LINES.length){
+    typeLine();
+  } else {
+    startMeter();
+  }
+}
+
+const dialogueBox = document.getElementById('dialogue-box');
+dialogueBox.addEventListener('click', advanceDialogue);
+dialogueBox.addEventListener('keydown', (e) => {
+  if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); advanceDialogue(); }
+});
+sceneDialogue.addEventListener('click', (e) => {
+  if(e.target === sceneDialogue) advanceDialogue();
+});
+
+/* ---------- SCENE 2: love meter ---------- */
+function startMeter(){
+  showScene(sceneMeter);
+  const frame = document.getElementById('meter-frame');
+  frame.innerHTML = '';
+  const totalChunks = 20;
+  for(let i=0;i<totalChunks;i++){
+    const c = document.createElement('div');
+    c.className = 'meter-chunk';
+    frame.appendChild(c);
+  }
+  const chunks = frame.querySelectorAll('.meter-chunk');
+  const label = document.getElementById('meter-label');
+  const caption = document.getElementById('meter-caption');
+  const captions = [
+    "iniciando escaneo...",
+    "detectando mariposas en el estómago...",
+    "comparando con niveles anteriores...",
+    "esto no tiene precedentes...",
+    "recalculando... el medidor no da abasto...",
+    "resultado fuera de escala."
+  ];
+
+  let pct = 0;
+  const timer = setInterval(() => {
+    pct += 2;
+    if(pct > 100) pct = 100;
+    label.textContent = pct + '%';
+    const filledCount = Math.round((pct/100) * totalChunks);
+    chunks.forEach((c, i) => {
+      if(i < filledCount){
+        c.classList.add('filled');
+        if(pct > 70) c.classList.add('hot');
+      }
+    });
+    const capIdx = Math.min(captions.length-1, Math.floor((pct/100) * captions.length));
+    caption.textContent = captions[capIdx];
+
+    if(pct >= 100){
+      clearInterval(timer);
+      label.textContent = '∞%';
+      caption.textContent = 'el medidor explotó. eso es bueno.';
+      setTimeout(startFinal, 1200);
+    }
+  }, 70);
+}
+
+/* ---------- SCENE 3: final proposal ---------- */
+function startFinal(){
+  showScene(sceneFinal);
+}
+
+const btnNo = document.getElementById('btn-no');
+const btnYes = document.getElementById('btn-yes');
+const btnRow = document.querySelector('.btn-row');
+
+function dodge(){
+  const rowRect = btnRow.getBoundingClientRect();
+  const btnRect = btnNo.getBoundingClientRect();
+  sceneFinal.classList.add('dodging');
+  const maxX = window.innerWidth - btnRect.width - 20;
+  const maxY = window.innerHeight - btnRect.height - 20;
+  const newX = Math.max(20, Math.random() * maxX);
+  const newY = Math.max(20, Math.random() * maxY);
+  btnNo.style.left = newX + 'px';
+  btnNo.style.top = newY + 'px';
+
+  const dodgeMessages = ["¿SEGURO?", "PIÉNSALO MEJOR", "INTÉNTALO OTRA VEZ", "CASI...", "NOP", "SIGUE INTENTANDO"];
+  if(Math.random() < 0.4){
+    btnNo.textContent = dodgeMessages[Math.floor(Math.random()*dodgeMessages.length)];
+  }
+}
+
+btnNo.addEventListener('mouseenter', dodge);
+btnNo.addEventListener('click', (e) => { e.preventDefault(); dodge(); });
+btnNo.addEventListener('touchstart', (e) => { e.preventDefault(); dodge(); }, {passive:false});
+
+function confettiBurst(){
+  const symbols = ['♥','💗','💛','✦','★'];
+  for(let i=0;i<40;i++){
+    const p = document.createElement('div');
+    p.className = 'confetti-piece';
+    p.textContent = symbols[Math.floor(Math.random()*symbols.length)];
+    p.style.left = Math.random()*100 + 'vw';
+    p.style.color = ['#ff2e97','#00f0ff','#ffd23f','#39ff8a'][Math.floor(Math.random()*4)];
+    p.style.animationDuration = (2.5 + Math.random()*2.5) + 's';
+    p.style.fontSize = (1 + Math.random()*1.5) + 'rem';
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 5200);
+  }
+}
+
+btnYes.addEventListener('click', () => {
+  confettiBurst();
+  setTimeout(confettiBurst, 300);
+  winScreen.classList.add('show');
+});
+
+document.getElementById('btn-replay').addEventListener('click', () => {
+  winScreen.classList.remove('show');
+  sceneFinal.classList.remove('dodging');
+  btnNo.style.left = '';
+  btnNo.style.top = '';
+  btnNo.textContent = 'NO';
+  showScene(sceneBoot);
+});
+</script>
+
+</body>
+</html>
